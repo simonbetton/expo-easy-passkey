@@ -116,12 +116,28 @@ describe("passkey ceremony service", () => {
         verified: true,
       });
 
+      const supportedAlgorithmIDs = [-7, -257];
+      expect(dependencies.generateRegistrationOptions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          authenticatorSelection: {
+            authenticatorAttachment: "platform",
+            residentKey: "preferred",
+            userVerification: "required",
+          },
+          supportedAlgorithmIDs,
+        })
+      );
+      expect(dependencies.generateAuthenticationOptions).toHaveBeenCalledWith(
+        expect.objectContaining({ userVerification: "required" })
+      );
       expect(
         dependencies.verifyRegistrationResponse.mock.calls[0]?.[0]
       ).toEqual(
         expect.objectContaining({
           expectedChallenge: "registration-challenge",
           expectedOrigin: relyingParty.expectedOrigins,
+          requireUserVerification: true,
+          supportedAlgorithmIDs,
         })
       );
       expect(
@@ -130,6 +146,7 @@ describe("passkey ceremony service", () => {
         expect.objectContaining({
           expectedChallenge: "authentication-challenge",
           expectedOrigin: relyingParty.expectedOrigins,
+          requireUserVerification: true,
         })
       );
     }

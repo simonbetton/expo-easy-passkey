@@ -107,11 +107,14 @@ Registration options need `challenge`, `rp`, `user`, and the authenticator prefe
     "name": "lee@example.com",
     "displayName": "Lee"
   },
-  "pubKeyCredParams": [{ "type": "public-key", "alg": -7 }],
+  "pubKeyCredParams": [
+    { "type": "public-key", "alg": -7 },
+    { "type": "public-key", "alg": -257 }
+  ],
   "authenticatorSelection": {
     "authenticatorAttachment": "platform",
     "residentKey": "preferred",
-    "userVerification": "preferred"
+    "userVerification": "required"
   },
   "attestation": "none",
   "timeout": 60000
@@ -156,7 +159,7 @@ For passkey-first sign-in, return options without `allowCredentials`. `rpId` mus
 {
   "challenge": "YXV0aGVudGljYXRpb24tY2hhbGxlbmdl",
   "rpId": "example.com",
-  "userVerification": "preferred",
+  "userVerification": "required",
   "timeout": 60000
 }
 ```
@@ -188,9 +191,12 @@ const expectedOrigins = [
   "https://example.com",
   "android:apk-key-hash:EjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJCrze8",
 ];
+const supportedAlgorithmIDs = [-7, -257];
 ```
 
 On Android, Credential Manager derives the origin from the installed app's signing certificate. Ceremony options or response fields must not add origins to this server-owned allowlist. The RP ID remains the associated domain (`example.com`) and is validated separately from either the HTTPS or Android origin.
+
+The demo passes `userVerification: "required"` when generating registration and authentication options and `requireUserVerification: true` to both verifiers. Registration uses the same `supportedAlgorithmIDs` list to generate options and verify the response.
 
 Registration options:
 
@@ -208,13 +214,14 @@ export async function registrationOptions(user: User) {
     authenticatorSelection: {
       authenticatorAttachment: "platform",
       residentKey: "preferred",
-      userVerification: "preferred",
+      userVerification: "required",
     },
     excludeCredentials: user.passkeys.map((passkey) => ({
       id: passkey.credentialId,
       type: "public-key",
       transports: passkey.transports,
     })),
+    supportedAlgorithmIDs,
   });
 
   const ceremonyId = await createCeremony({
@@ -249,6 +256,8 @@ export async function verifyRegistration(
     expectedChallenge: ceremony.challenge,
     expectedOrigin: expectedOrigins,
     expectedRPID: "example.com",
+    requireUserVerification: true,
+    supportedAlgorithmIDs,
   });
 
   if (!verification.verified || !verification.registrationInfo) {

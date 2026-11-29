@@ -105,7 +105,7 @@ export const createPasskeyService = (
       authenticatorSelection: {
         authenticatorAttachment: "platform",
         residentKey: "preferred",
-        userVerification: "preferred",
+        userVerification: "required",
       },
       excludeCredentials: store.getUserPasskeys().map((passkey) => ({
         id: passkey.credentialId,
@@ -137,7 +137,9 @@ export const createPasskeyService = (
           expectedChallenge,
           expectedOrigin: [...relyingParty.expectedOrigins],
           expectedRPID: relyingParty.rpId,
+          requireUserVerification: true,
           response,
+          supportedAlgorithmIDs,
         });
 
         if (!(verification.verified && verification.registrationInfo)) {
@@ -172,7 +174,7 @@ export const createPasskeyService = (
     const options = await dependencies.generateAuthenticationOptions({
       rpID: relyingParty.rpId,
       timeout: 60_000,
-      userVerification: "preferred",
+      userVerification: "required",
     });
 
     return issueCeremonyOptions("authentication", options);
@@ -202,6 +204,7 @@ export const createPasskeyService = (
           expectedChallenge,
           expectedOrigin: [...relyingParty.expectedOrigins],
           expectedRPID: relyingParty.rpId,
+          requireUserVerification: true,
           response,
         });
 
