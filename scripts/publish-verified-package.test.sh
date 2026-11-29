@@ -12,6 +12,40 @@ fail() {
   exit 1
 }
 
+repository_git_variables="$(git rev-parse --local-env-vars)"
+without_repository_git_environment() (
+  local variable
+  while IFS= read -r variable; do
+    unset "$variable" || exit 1
+  done <<<"$repository_git_variables"
+  "$@"
+)
+
+git_in_repo() {
+  local repo="$1"
+  shift
+  without_repository_git_environment git -C "$repo" "$@"
+}
+
+# Simulate the Git context a hook passes to its child processes.
+caller_repo="$FIXTURE_ROOT/caller"
+mkdir "$caller_repo"
+git_in_repo "$caller_repo" init -q
+printf 'committed caller file\n' >"$caller_repo/sentinel"
+git_in_repo "$caller_repo" add sentinel
+git_in_repo "$caller_repo" -c user.name=Caller -c user.email=caller@example.invalid \
+  commit -qm "Initialize caller fixture"
+git_in_repo "$caller_repo" tag caller-tag
+printf 'staged caller change\n' >"$caller_repo/sentinel"
+git_in_repo "$caller_repo" add sentinel
+caller_head="$(git_in_repo "$caller_repo" rev-parse HEAD)"
+caller_tags="$(git_in_repo "$caller_repo" for-each-ref --format='%(refname) %(objectname)' refs/tags)"
+cp "$caller_repo/.git/index" "$FIXTURE_ROOT/caller-index"
+cp "$caller_repo/.git/config" "$FIXTURE_ROOT/caller-config"
+export GIT_DIR="$caller_repo/.git"
+export GIT_WORK_TREE="$caller_repo"
+export GIT_INDEX_FILE="$caller_repo/.git/index"
+
 fixture_repo="$FIXTURE_ROOT/repo"
 package_dir="$fixture_repo/packages/module"
 mkdir -p "$FIXTURE_ROOT/bin" "$fixture_repo/.changeset" "$fixture_repo/scripts" \
@@ -51,12 +85,12 @@ PY
 packed_evidence="$package_dir/.rust-artifacts/release-evidence.json"
 cp "$TRUSTED_RELEASE_EVIDENCE" "$packed_evidence"
 
-git -C "$fixture_repo" init -q
-git -C "$fixture_repo" add .
-git -C "$fixture_repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
+git_in_repo "$fixture_repo" init -q
+git_in_repo "$fixture_repo" add .
+git_in_repo "$fixture_repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
   commit -qm "Initialize release fixture"
-git -C "$fixture_repo" config user.name Fixture
-git -C "$fixture_repo" config user.email fixture@example.invalid
+git_in_repo "$fixture_repo" config user.name Fixture
+git_in_repo "$fixture_repo" config user.email fixture@example.invalid
 
 export REAL_PNPM="$(command -v pnpm)"
 export CHANGESETS_CLI="$ROOT_DIR/node_modules/@changesets/cli/bin.js"
@@ -114,7 +148,7 @@ run_callback() {
   export CHANGESETS_OUTPUT="$RUNNER_TEMP/changesets.ndjson"
   mkdir "$RUNNER_TEMP"
   printf 'stale archive\n' >"$RUNNER_TEMP/expo-easy-passkey-0.1.0-alpha.0.tgz"
-  bash "$fixture_repo/scripts/publish-verified-package.sh"
+  without_repository_git_environment bash "$fixture_repo/scripts/publish-verified-package.sh"
 }
 
 run_callback first-publication new
@@ -160,6 +194,13 @@ PY
 run_callback tag-only published
 [[ ! -e "$RUNNER_TEMP/packed.log" && ! -e "$RUNNER_TEMP/publish.log" ]] || fail "tag-only plan must not publish"
 grep -Fq '"tag":"@fixture/internal@1.0.0"' "$CHANGESETS_OUTPUT" || fail "expected tag-only action report"
+git_in_repo "$fixture_repo" show-ref --verify --quiet refs/tags/@fixture/internal@1.0.0 || fail "expected tag in the release fixture"
 echo "PASS: tag-only plan reports Git tags without a new archive"
+
+[[ "$(git_in_repo "$caller_repo" rev-parse HEAD)" == "$caller_head" ]] || fail "release fixture changed caller HEAD"
+cmp -s "$caller_repo/.git/index" "$FIXTURE_ROOT/caller-index" || fail "release fixture changed caller index"
+cmp -s "$caller_repo/.git/config" "$FIXTURE_ROOT/caller-config" || fail "release fixture changed caller config"
+[[ "$(git_in_repo "$caller_repo" for-each-ref --format='%(refname) %(objectname)' refs/tags)" == "$caller_tags" ]] || fail "release fixture changed caller tags"
+echo "PASS: inherited hook environment leaves caller Git metadata untouched"
 
 echo "All publish-verified-package seam tests passed."
