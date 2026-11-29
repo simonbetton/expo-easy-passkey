@@ -20,7 +20,8 @@ Usage: build-rust-artifacts.sh [android|apple|all] [--artifacts-root <dir>]
 
 Builds native Rust artifacts from the release commit's Cargo.lock (--locked)
 into --artifacts-root (default: packages/module), then records immutable
-artifact metadata. UniFFI headers are always read from packages/module.
+artifact metadata. The default all mode writes both platform manifests
+and a combined manifest. UniFFI headers are always read from packages/module.
 EOF
   exit 2
 }
@@ -170,6 +171,8 @@ case "$PLATFORM" in
   all)
     build_android
     build_apple
+    record_metadata android
+    record_metadata apple
     record_metadata all
     ;;
 esac
