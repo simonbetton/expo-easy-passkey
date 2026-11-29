@@ -55,16 +55,13 @@ pub struct CeremonySummary {
 }
 
 pub fn normalize_base64url(input: &str) -> Result<String, PasskeyCoreError> {
-    let trimmed = input.trim();
+    let payload = input.trim().trim_end_matches('=');
 
-    if trimmed.is_empty() {
+    if payload.is_empty() {
         return Err(PasskeyCoreError::EmptyBase64Url);
     }
 
-    let normalized = trimmed
-        .trim_end_matches('=')
-        .replace('+', "-")
-        .replace('/', "_");
+    let normalized = payload.replace('+', "-").replace('/', "_");
 
     URL_SAFE_NO_PAD
         .decode(normalized.as_bytes())
@@ -206,6 +203,11 @@ mod tests {
     }
 
     #[test]
+    fn accepts_a_single_byte_of_canonical_base64url() {
+        assert_eq!(normalize_base64url("-w").unwrap(), "-w");
+    }
+
+    #[test]
     fn rejects_invalid_base64url() {
         assert_eq!(
             normalize_base64url("not valid base64!").unwrap_err(),
@@ -215,10 +217,13 @@ mod tests {
 
     #[test]
     fn rejects_empty_base64url() {
-        assert_eq!(
-            normalize_base64url("   ").unwrap_err(),
-            PasskeyCoreError::EmptyBase64Url
-        );
+        for input in ["", "   ", "=", "==", " \t=== \n"] {
+            assert_eq!(
+                normalize_base64url(input),
+                Err(PasskeyCoreError::EmptyBase64Url),
+                "input: {input:?}"
+            );
+        }
     }
 
     #[test]
