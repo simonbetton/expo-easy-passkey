@@ -20,9 +20,8 @@ const nativeModule: jest.Mocked<ExpoEasyPasskeyNativeModule> = {
     jest.fn<ExpoEasyPasskeyNativeModule["validateRelyingPartyId"]>(),
 };
 
-jest.unstable_mockModule("expo-modules-core", () => ({
+jest.unstable_mockModule("expo", () => ({
   Platform: { OS: "ios" },
-  requireNativeModule: jest.fn(() => nativeModule),
   requireOptionalNativeModule: jest.fn(() => nativeModule),
 }));
 

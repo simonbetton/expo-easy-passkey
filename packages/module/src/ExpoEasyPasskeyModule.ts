@@ -1,4 +1,4 @@
-import { Platform, requireOptionalNativeModule } from "expo-modules-core";
+import { Platform, requireOptionalNativeModule } from "expo";
 
 import type { ExpoEasyPasskeyNativeModule, PasskeyPlatform } from "./types.js";
 import {

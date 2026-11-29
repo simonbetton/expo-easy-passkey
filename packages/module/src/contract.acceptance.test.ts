@@ -37,9 +37,8 @@ const nativeModule: jest.Mocked<ExpoEasyPasskeyNativeModule> = {
   >((value) => Promise.resolve(value.toLowerCase())),
 };
 
-jest.unstable_mockModule("expo-modules-core", () => ({
+jest.unstable_mockModule("expo", () => ({
   Platform: { OS: "ios" },
-  requireNativeModule: jest.fn(() => nativeModule),
   requireOptionalNativeModule: jest.fn(() => nativeModule),
 }));
 
