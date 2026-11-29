@@ -80,14 +80,17 @@ fun JSONObject.toWebAuthnResponseMap(): Map<String, Any?> {
   val rawId = optString("rawId", id)
   val response = optJSONObject("response") ?: JSONObject()
 
-  return mapOf(
+  val result = mutableMapOf<String, Any?>(
     "id" to id,
     "rawId" to rawId,
     "type" to optString("type", "public-key"),
     "response" to response.toMap(),
     "clientExtensionResults" to (optJSONObject("clientExtensionResults")?.toMap() ?: emptyMap<String, Any?>()),
-    "authenticatorAttachment" to optString("authenticatorAttachment", "platform"),
   )
+  if (!isNull("authenticatorAttachment")) {
+    result["authenticatorAttachment"] = optString("authenticatorAttachment")
+  }
+  return result
 }
 
 fun JSONObject.toMap(): Map<String, Any?> {
