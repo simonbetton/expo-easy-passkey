@@ -30,7 +30,7 @@
     "test:native:ios": "bash scripts/test-ios-module.sh",
     "test:js": "pnpm -r --if-present test",
     "test:rust": "cargo test --workspace",
-    "test:rust-artifacts": "bash scripts/record-rust-artifact-metadata.test.sh && bash scripts/build-rust-artifacts.test.sh && bash scripts/smoke-test-packaged-native-artifacts.test.sh && bash scripts/prepare-trusted-native-artifacts.test.sh && bash scripts/check-native-artifact-drift.test.sh",
+    "test:rust-artifacts": "bash scripts/record-rust-artifact-metadata.test.sh && bash scripts/build-rust-artifacts.test.sh && bash scripts/smoke-test-packaged-native-artifacts.test.sh && bash scripts/prepare-trusted-native-artifacts.test.sh && bash scripts/check-native-artifact-drift.test.sh && bash scripts/check-bindings.test.sh",
     "typecheck": "npx tsgo --noEmit && pnpm -r --if-present typecheck:test",
     "verify": "pnpm rust:fmt && pnpm rust:clippy && pnpm bindgen:check && pnpm check && pnpm build",
     "verify:release-acceptance": "bash scripts/verify-release-acceptance.sh",
