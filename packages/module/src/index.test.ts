@@ -74,7 +74,9 @@ const registrationResponse = (): NativeRegistrationResponse => ({
   type: "public-key",
 });
 
-const authenticationResponse = (): NativeAuthenticationResponse => ({
+const authenticationResponse = (
+  userHandle?: string | null
+): NativeAuthenticationResponse => ({
   authenticatorAttachment: "platform",
   clientExtensionResults: {},
   id: "Y3JlZA",
@@ -83,7 +85,7 @@ const authenticationResponse = (): NativeAuthenticationResponse => ({
     authenticatorData: "YXV0aERhdGE",
     clientDataJSON: "Y2xpZW50",
     signature: "c2ln",
-    userHandle: "dXNlcg==",
+    ...(userHandle === undefined ? {} : { userHandle }),
   },
   type: "public-key",
 });
@@ -248,7 +250,7 @@ describe("expo-easy-passkey", () => {
   });
 
   it("normalizes and forwards authentication options", async () => {
-    nativeModule.get.mockResolvedValue(authenticationResponse());
+    nativeModule.get.mockResolvedValue(authenticationResponse("dXNlcg=="));
 
     const result = await moduleExports.authenticateWithPasskey(
       authenticationOptions()
@@ -264,6 +266,19 @@ describe("expo-easy-passkey", () => {
     });
     expect(result.response.userHandle).toBe("dXNlcg");
   });
+
+  it.each([undefined, null])(
+    "omits the user handle when native returns %s",
+    async (userHandle) => {
+      nativeModule.get.mockResolvedValue(authenticationResponse(userHandle));
+
+      const result = await moduleExports.authenticateWithPasskey(
+        authenticationOptions()
+      );
+
+      expect(result.response).not.toHaveProperty("userHandle");
+    }
+  );
 
   it("preserves native error codes", async () => {
     const nativeError = Object.assign(new Error("Canceled"), {
@@ -353,11 +368,11 @@ describe("expo-easy-passkey", () => {
   });
 
   it("exports the public error class", () => {
-    expect(new moduleExports.PasskeyError("message", "ERR_TEST")).toMatchObject(
-      {
-        code: "ERR_TEST",
-        message: "message",
-      }
-    );
+    expect(
+      new moduleExports.PasskeyError("message", "ERR_PASSKEY_CANCELED")
+    ).toMatchObject({
+      code: "ERR_PASSKEY_CANCELED",
+      message: "message",
+    });
   });
 });

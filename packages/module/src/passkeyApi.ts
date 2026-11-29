@@ -329,17 +329,13 @@ export const createPasskeyApi = (
 
   const normalizeOptionalUserHandle = async (
     userHandle: unknown
-  ): Promise<string | null | undefined> => {
-    if (userHandle === undefined) {
+  ): Promise<string | undefined> => {
+    if (userHandle === undefined || userHandle === null) {
       return undefined;
     }
 
     if (typeof userHandle === "string") {
       return await normalizeResponseBase64Url(userHandle);
-    }
-
-    if (userHandle === null) {
-      return null;
     }
 
     throw invalidResponse(
@@ -416,7 +412,9 @@ export const createPasskeyApi = (
         authenticatorData,
         clientDataJSON,
         signature,
-        userHandle: normalizedUserHandle,
+        ...(normalizedUserHandle === undefined
+          ? {}
+          : { userHandle: normalizedUserHandle }),
       },
       type: getPublicKeyType(response),
     };
