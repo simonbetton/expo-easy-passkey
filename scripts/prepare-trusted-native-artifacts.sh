@@ -29,8 +29,8 @@ Wipes package native paths, copies immutable trusted Android and Apple
 artifacts validated by prior smoke jobs, verifies metadata checksums and
 source commit, and writes combined release evidence for publication.
 
-The --verify-tarball mode checks that a packed tarball's native files match
-release evidence checksums across the packing boundary.
+The --verify-tarball mode checks that the archive contains the exact trusted
+release evidence and that the packed native files match its checksums.
 EOF
   exit 2
 }
@@ -84,8 +84,8 @@ if [[ -n "$VERIFY_TARBALL" ]]; then
   EXTRACT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/verify-trusted-tarball.XXXXXX")"
   trap 'rm -rf "$EXTRACT_DIR"' EXIT
   tar -xzf "$VERIFY_TARBALL" -C "$EXTRACT_DIR"
-  PACKAGE_ROOT="$(find "$EXTRACT_DIR" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
-  [[ -n "$PACKAGE_ROOT" && -d "$PACKAGE_ROOT" ]] || {
+  PACKAGE_ROOT="$EXTRACT_DIR/package"
+  [[ -d "$PACKAGE_ROOT" ]] || {
     echo "Packed tarball did not contain a package directory" >&2
     exit 1
   }
@@ -96,7 +96,14 @@ import sys
 from pathlib import Path
 
 package_root = Path(sys.argv[1])
-evidence = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+embedded_evidence_path = package_root / ".rust-artifacts/release-evidence.json"
+if not embedded_evidence_path.is_file():
+    raise SystemExit("Packed tarball missing .rust-artifacts/release-evidence.json")
+embedded_evidence = embedded_evidence_path.read_bytes()
+if embedded_evidence != Path(sys.argv[2]).read_bytes():
+    raise SystemExit("Packed release evidence differs from trusted release evidence")
+
+evidence = json.loads(embedded_evidence)
 for platform_key, platform in evidence.get("platforms", {}).items():
     for target in platform.get("targets", []):
         path = package_root / target["path"]
