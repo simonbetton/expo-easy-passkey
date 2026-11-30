@@ -16,6 +16,7 @@ import android.os.Bundle
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -37,7 +38,7 @@ class PasskeyCeremonyAdapterTest {
 
     assertEquals("Y3JlZA", response["id"])
     assertEquals("public-key", response["type"])
-    assertEquals("platform", response["authenticatorAttachment"])
+    assertFalse(response.containsKey("authenticatorAttachment"))
     assertTrue(response["response"] is Map<*, *>)
     assertTrue(
       JSONObject(controller.lastCreateJson!!).getJSONObject("authenticatorSelection")
@@ -56,12 +57,39 @@ class PasskeyCeremonyAdapterTest {
 
     assertEquals("Y3JlZA", response["id"])
     assertEquals("public-key", response["type"])
+    assertFalse(response.containsKey("authenticatorAttachment"))
     val payload = response["response"] as Map<*, *>
     assertEquals(null, payload["userHandle"])
     assertEquals(
       "preferred",
       JSONObject(controller.lastGetJson!!).getString("userVerification")
     )
+  }
+
+  @Test
+  fun omitsJsonNullAuthenticatorAttachment() = runBlocking {
+    val adapter = adapterWithAttachment(JSONObject.NULL)
+
+    assertFalse(adapter.create(createRequest()).containsKey("authenticatorAttachment"))
+    assertFalse(adapter.get(getRequest()).containsKey("authenticatorAttachment"))
+  }
+
+  @Test
+  fun preservesReportedAuthenticatorAttachment() = runBlocking {
+    for (attachment in listOf("platform", "cross-platform")) {
+      val adapter = adapterWithAttachment(attachment)
+
+      assertEquals(attachment, adapter.create(createRequest())["authenticatorAttachment"])
+      assertEquals(attachment, adapter.get(getRequest())["authenticatorAttachment"])
+    }
+  }
+
+  @Test
+  fun preservesCoercionOfNonStringAuthenticatorAttachment() = runBlocking {
+    val adapter = adapterWithAttachment(42)
+
+    assertEquals("42", adapter.create(createRequest())["authenticatorAttachment"])
+    assertEquals("42", adapter.get(getRequest())["authenticatorAttachment"])
   }
 
   @Test
@@ -156,6 +184,23 @@ class PasskeyCeremonyAdapterTest {
     assertThrows(PasskeyInvalidCredentialException::class.java) {
       runBlocking { invalid.get(getRequest()) }
     }
+  }
+
+  private fun adapterWithAttachment(attachment: Any): PasskeyCeremonyAdapter {
+    val registration = JSONObject(registrationJson())
+      .put("authenticatorAttachment", attachment)
+      .toString()
+    val authentication = JSONObject(authenticationJson())
+      .put("authenticatorAttachment", attachment)
+      .toString()
+
+    return PasskeyCeremonyAdapter(
+      FakePasskeyPlatformController(
+        createResponse = CreatePublicKeyCredentialResponse(registration),
+        getResponse = GetCredentialResponse(PublicKeyCredential(authentication)),
+      ),
+      supported = true,
+    )
   }
 
   private fun createRequest(): PasskeyCreateRequest =
