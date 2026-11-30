@@ -160,7 +160,7 @@ pnpm build:rust-artifacts
 # pnpm build:rust-artifacts apple
 pnpm bindgen:check
 pnpm --filter expo-easy-passkey build
-# After metadata exists under packages/module/.rust-artifacts/:
+# Run each packaged-native smoke check on its supported host.
 # pnpm smoke:native-artifacts --platform apple
 # pnpm smoke:native-artifacts --platform android
 # pnpm prepare:trusted-native-artifacts --android-from <trusted-android> --apple-from <trusted-apple> \
@@ -168,7 +168,14 @@ pnpm --filter expo-easy-passkey build
 pnpm pack:check
 ```
 
-Local `pnpm build:rust-artifacts` writes Android shared libraries to `packages/module/android/src/main/jniLibs`, the iOS xcframework to `packages/module/ios/rust`, and metadata under `packages/module/.rust-artifacts/` for development. Those paths are gitignored. Release jobs build into isolated temp roots, smoke-test the packed package against those outputs, then `prepare:trusted-native-artifacts` stages only the trusted CI artifacts and ships `release-evidence.json` inside the npm package.
+Local `pnpm build:rust-artifacts` writes Android shared libraries to `packages/module/android/src/main/jniLibs`, the iOS xcframework to `packages/module/ios/rust`, and metadata under `packages/module/.rust-artifacts/` for development. Those paths are gitignored.
+
+The default build writes `android-native-artifacts.json`, `apple-native-artifacts.json`, and `all-native-artifacts.json`. A single-platform build writes the manifest for that platform. Each smoke command reads its platform manifest.
+
+- The Android smoke check executes FFI on x86-64 Linux with `ANDROID_NDK_HOME` pointing to the Android NDK. On other hosts, add `--skip-ffi` to inspect the packed Android libraries.
+- The Apple smoke check runs on a Mac with Apple silicon, Xcode, and an available iPhone simulator.
+
+Release jobs build into isolated temp roots, smoke-test the packed package against those outputs, then `prepare:trusted-native-artifacts` stages only the trusted CI artifacts and ships `release-evidence.json` inside the npm package.
 
 ## Failures
 
