@@ -213,6 +213,8 @@ The authentication response includes the signature fields your server needs:
 }
 ```
 
+`response.userHandle` is a base64url string when the native platform supplies a handle. The authentication response omits the field when the native handle is absent or null.
+
 ## Base64url
 
 The public API normalizes base64 and base64url input for:
