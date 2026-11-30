@@ -104,14 +104,15 @@ Trusted release artifact coverage
 - .github/workflows/release.yml build-*-native-artifacts jobs
 - isolated runner temp roots for trusted build outputs
 - .github/workflows/release.yml smoke-*-native-artifacts jobs
-- prepare-trusted-native-artifacts + packed tarball evidence verification
+- prepare-trusted-native-artifacts stages and records trusted native outputs
+- pnpm release verifies embedded evidence and publishes from the Changesets pack directory
 
 Publication blockers
 - pnpm check (owns contract, ceremony, and web import Jest suites)
 - pnpm verify:release-acceptance
 - pnpm pack:check
 - local pnpm test:acceptance remains the focused acceptance subset
-- trusted native smoke / exact-artifact staging failures
+- trusted native smoke, staging, and release archive verification failures
 
 Required real-device evidence (Device E2E)
 - Association files (AASA / Digital Asset Links)
@@ -144,10 +145,15 @@ require_file "apps/docs/content/docs/testing.mdx"
 require_file "package.json"
 require_file "packages/module/package.json"
 require_file "scripts/build-rust-artifacts.sh"
+require_file "scripts/prepare-trusted-native-artifacts.sh"
+require_file "scripts/publish-verified-package.sh"
+require_file "scripts/publish-verified-package.test.sh"
 
 require_contains "package.json" '"check"' "pnpm check script"
 require_contains "package.json" '"test:acceptance"' "pnpm test:acceptance script"
 require_contains "package.json" '"verify:release-acceptance"' "pnpm verify:release-acceptance script"
+require_contains "package.json" '"release": "bash scripts/publish-verified-package.sh"' "verified archive release callback"
+require_contains "package.json" "bash scripts/publish-verified-package.test.sh" "verified publication regression tests"
 
 require_contains "packages/module/package.json" '"name": "expo-easy-passkey"' "unscoped npm package name"
 require_contains "packages/module/package.json" '"access": "public"' "public npm access"
@@ -183,8 +189,14 @@ require_contains ".github/workflows/release.yml" "- run: pnpm check" "release co
 require_absent ".github/workflows/release.yml" "pnpm test:acceptance" "duplicate release acceptance Jest run"
 require_contains ".github/workflows/release.yml" "pnpm verify:release-acceptance" "release acceptance-plan verification"
 require_contains ".github/workflows/release.yml" "pnpm pack:check" "release pack inspection gate"
-require_contains ".github/workflows/release.yml" "Verify packed natives match release evidence" "packed tarball identity check"
-require_contains ".github/workflows/release.yml" "expo-easy-passkey-*.tgz" "packed tarball matches the npm package name"
+require_contains ".github/workflows/release.yml" "publish-script: pnpm release" "Changesets verified publication callback"
+require_contains ".github/workflows/release.yml" 'TRUSTED_RELEASE_EVIDENCE: ${{ runner.temp }}/release-evidence.json' "trusted evidence outside the package"
+require_contains ".github/workflows/release.yml" 'PNPM_CONFIG_PROVENANCE: "true"' "pnpm provenance for prepacked publication"
+require_contains "scripts/publish-verified-package.sh" 'changeset pack --out-dir "$PACK_DIR"' "Changesets pack output directory"
+require_contains "scripts/publish-verified-package.sh" 'prepare-trusted-native-artifacts.sh' "packed native evidence verification"
+require_contains "scripts/publish-verified-package.sh" '--verify-tarball "$TARBALL"' "verification of the planned archive"
+require_contains "scripts/publish-verified-package.sh" 'changeset publish --from-pack-dir "$PACK_DIR"' "publication from the verified pack directory"
+require_contains "scripts/prepare-trusted-native-artifacts.sh" 'package_root / ".rust-artifacts/release-evidence.json"' "verification of embedded release evidence"
 require_contains ".github/workflows/release.yml" "secrets.NPM_TOKEN" "npm publish token"
 
 require_absent "packages/module/package.json" "npm.pkg.github.com" "GitHub Packages registry on an unscoped package"

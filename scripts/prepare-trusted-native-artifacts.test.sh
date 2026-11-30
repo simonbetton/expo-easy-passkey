@@ -188,39 +188,40 @@ print("ok")
 PY
 pass "prepare stages trusted natives and writes release evidence"
 
-# Packing-boundary verify: tarball natives must match evidence
-tarball_root="$FIXTURE_ROOT/tarball-package"
-mkdir -p "$tarball_root"
-cp -R "$package_dir/android" "$package_dir/ios" "$tarball_root/"
-printf '%s\n' '{"name":"expo-easy-passkey","version":"0.0.0"}' >"$tarball_root/package.json"
-(
-  cd "$FIXTURE_ROOT"
-  tar -czf packed.tgz -C tarball-package .
-)
-# npm-style tarballs nest under package/; mimic that
-mkdir -p "$FIXTURE_ROOT/npm-style/package"
-tar -xzf "$FIXTURE_ROOT/packed.tgz" -C "$FIXTURE_ROOT/npm-style/package"
-(
-  cd "$FIXTURE_ROOT/npm-style"
-  tar -czf ../npm-packed.tgz package
-)
-"$SCRIPT" \
-  --verify-tarball "$FIXTURE_ROOT/npm-packed.tgz" \
-  --evidence-output "$evidence"
-pass "packed tarball natives match release evidence"
+# npm tarballs nest files under package/.
+tarball_root="$FIXTURE_ROOT/npm-style"
+mkdir -p "$tarball_root/package/.rust-artifacts"
+cp -R "$package_dir/android" "$package_dir/ios" "$tarball_root/package/"
 
-# Tampered tarball fails verify
-tampered="$FIXTURE_ROOT/npm-style/package/android/src/main/jniLibs/arm64-v8a/libexpo_easy_passkey_ffi.so"
-printf '%s' 'tampered-pack' >"$tampered"
-(
-  cd "$FIXTURE_ROOT/npm-style"
-  tar -czf ../npm-tampered.tgz package
-)
-if "$SCRIPT" \
-  --verify-tarball "$FIXTURE_ROOT/npm-tampered.tgz" \
-  --evidence-output "$evidence"; then
+packed_evidence="$tarball_root/package/.rust-artifacts/release-evidence.json"
+tarball="$FIXTURE_ROOT/npm-packed.tgz"
+pack_and_verify() {
+  tar -czf "$tarball" -C "$tarball_root" package
+  "$SCRIPT" --verify-tarball "$tarball" --evidence-output "$evidence"
+}
+
+if output="$(pack_and_verify 2>&1)"; then
+  fail "packed tarball missing release evidence should fail"
+fi
+[[ "$output" == *"Packed tarball missing .rust-artifacts/release-evidence.json"* ]] || fail "$output"
+pass "packed tarball must include release evidence"
+
+printf '%s\n' '{"schemaVersion":1}' >"$packed_evidence"
+if output="$(pack_and_verify 2>&1)"; then
+  fail "packed tarball with different evidence should fail"
+fi
+[[ "$output" == *"Packed release evidence differs from trusted release evidence"* ]] || fail "$output"
+pass "packed evidence must match trusted release evidence"
+
+cp "$evidence" "$packed_evidence"
+pack_and_verify
+pass "packed tarball evidence and natives match trusted release evidence"
+
+printf '%s' 'tampered-pack' >"$tarball_root/package/android/src/main/jniLibs/arm64-v8a/libexpo_easy_passkey_ffi.so"
+if output="$(pack_and_verify 2>&1)"; then
   fail "tampered packed tarball should fail evidence verify"
 fi
+[[ "$output" == *"Packed tarball drift for android-arm64-v8a"* ]] || fail "$output"
 pass "tampered packed tarball fails evidence verify"
 
 echo "All prepare-trusted-native-artifacts seam tests passed."

@@ -45,7 +45,9 @@ mkdir -p "$FIXTURE_ROOT/.github/workflows" "$FIXTURE_ROOT/packages/module/src" \
 cp "$ROOT_DIR/.github/workflows/ci.yml" "$FIXTURE_ROOT/.github/workflows/ci.yml"
 cp "$ROOT_DIR/.github/workflows/release.yml" "$FIXTURE_ROOT/.github/workflows/release.yml"
 cp "$ROOT_DIR/packages/module/package.json" "$FIXTURE_ROOT/packages/module/package.json"
-cp "$ROOT_DIR/scripts/build-rust-artifacts.sh" "$FIXTURE_ROOT/scripts/build-rust-artifacts.sh"
+cp "$ROOT_DIR/scripts/build-rust-artifacts.sh" "$ROOT_DIR/scripts/prepare-trusted-native-artifacts.sh" \
+  "$ROOT_DIR/scripts/publish-verified-package.sh" "$ROOT_DIR/scripts/publish-verified-package.test.sh" \
+  "$FIXTURE_ROOT/scripts/"
 cp "$ROOT_DIR/packages/module/src/contract.acceptance.test.ts" \
   "$FIXTURE_ROOT/packages/module/src/contract.acceptance.test.ts"
 cp "$ROOT_DIR/packages/module/src/unsupported.runtime.test.ts" \
@@ -62,8 +64,23 @@ cp "$ROOT_DIR/apps/docs/content/docs/manual-e2e.mdx" \
   "$FIXTURE_ROOT/apps/docs/content/docs/manual-e2e.mdx"
 cp "$ROOT_DIR/apps/docs/content/docs/testing.mdx" \
   "$FIXTURE_ROOT/apps/docs/content/docs/testing.mdx"
-printf '{\n  "scripts": {\n    "check": "true",\n    "test:acceptance": "true",\n    "verify:release-acceptance": "true"\n  }\n}\n' \
-  >"$FIXTURE_ROOT/package.json"
+cp "$ROOT_DIR/package.json" "$FIXTURE_ROOT/package.json"
+"$SCRIPT" --root "$FIXTURE_ROOT" || fail "unmodified fixture acceptance gates should pass"
+
+# Restore publication from the workspace in place of the verified archive.
+python3 - "$FIXTURE_ROOT/scripts/publish-verified-package.sh" <<'PYTHON'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+path.write_text(path.read_text().replace('changeset publish --from-pack-dir "$PACK_DIR"', "changeset publish"))
+PYTHON
+
+if output="$("$SCRIPT" --root "$FIXTURE_ROOT" 2>&1)"; then
+  fail "publishing from the workspace should fail verification"
+fi
+[[ "$output" == *"publication from the verified pack directory"* ]] || fail "$output"
+pass "Changesets must publish from the verified pack directory"
+cp "$ROOT_DIR/scripts/publish-verified-package.sh" "$FIXTURE_ROOT/scripts/publish-verified-package.sh"
 
 # Strip the release-blocking pnpm check gate from a fixture release workflow.
 python3 - <<'PY' "$FIXTURE_ROOT/.github/workflows/release.yml"

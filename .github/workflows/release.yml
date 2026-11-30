@@ -178,15 +178,23 @@ jobs:
           path: ${{ runner.temp }}/trusted-apple
 
       - name: Stage trusted natives for publication
-        run: >
-          bash scripts/prepare-trusted-native-artifacts.sh --package-dir packages/module --android-from "${{ runner.temp }}/trusted-android" --apple-from "${{ runner.temp }}/trusted-apple" --expected-source-commit "${{ github.sha }}" --evidence-output packages/module/.rust-artifacts/release-evidence.json
+        env:
+          TRUSTED_RELEASE_EVIDENCE: ${{ runner.temp }}/release-evidence.json
+        run: |
+          bash scripts/prepare-trusted-native-artifacts.sh \
+            --package-dir packages/module \
+            --android-from "${{ runner.temp }}/trusted-android" \
+            --apple-from "${{ runner.temp }}/trusted-apple" \
+            --expected-source-commit "${{ github.sha }}" \
+            --evidence-output "$TRUSTED_RELEASE_EVIDENCE"
+          cp "$TRUSTED_RELEASE_EVIDENCE" packages/module/.rust-artifacts/release-evidence.json
 
       - name: Upload release evidence
         uses: actions/upload-artifact@v7
         with:
           name: release-native-evidence
           include-hidden-files: true
-          path: packages/module/.rust-artifacts/release-evidence.json
+          path: ${{ runner.temp }}/release-evidence.json
           if-no-files-found: error
           retention-days: 30
 
@@ -199,22 +207,6 @@ jobs:
       - run: pnpm build
       - run: pnpm pack:check
 
-      - name: Pack module for evidence verification
-        working-directory: packages/module
-        run: npm pack --pack-destination "${{ runner.temp }}"
-
-      - name: Verify packed natives match release evidence
-        run: |
-          set -euo pipefail
-          TARBALL="$(find "${{ runner.temp }}" -maxdepth 1 -name 'expo-easy-passkey-*.tgz' | head -n 1)"
-          if [[ -z "$TARBALL" ]]; then
-            echo "npm pack did not produce expo-easy-passkey-*.tgz" >&2
-            exit 1
-          fi
-          bash scripts/prepare-trusted-native-artifacts.sh \
-            --verify-tarball "$TARBALL" \
-            --evidence-output packages/module/.rust-artifacts/release-evidence.json
-
       - uses: changesets/action@v2
         with:
           github-token: ${{ secrets.CHANGESETS_TOKEN || secrets.GITHUB_TOKEN }}
@@ -222,5 +214,7 @@ jobs:
           version-script: pnpm version-packages
         env:
           LEFTHOOK: "0"
+          PNPM_CONFIG_PROVENANCE: "true"
+          TRUSTED_RELEASE_EVIDENCE: ${{ runner.temp }}/release-evidence.json
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

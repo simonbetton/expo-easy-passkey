@@ -87,16 +87,11 @@ pnpm build
 pnpm pack:check
 ```
 
-Any contract, native artifact, packed-consumer, web import, or acceptance-plan wiring failure blocks publication. Publication cannot fall back to checkout binaries: prepare replaces them before `pack:check` and `changeset publish`. npm provenance remains enabled via `publishConfig.provenance` and the workflow `id-token: write` permission, so the published package is attested to this workflow run and commit.
+Any contract, native artifact, packed-consumer, web import, or acceptance-plan wiring failure blocks publication. `pnpm pack:check` builds the package, runs the Expo module prepublish check, and performs a dry-run npm pack inspection.
 
-Then `changesets/action` either opens the release PR or publishes with:
+`changesets/action` uses `pnpm version-packages` to open or update the release PR. When the action calls `pnpm release`, Changesets packs any unpublished version into a fresh directory and records the archive and dist-tag in its publication plan. The release script verifies that the planned archive contains the same `.rust-artifacts/release-evidence.json` as the copy in runner temp and that its native libraries match the recorded checksums. Changesets publishes from that same directory and reports Git tags to the action. If the current version is already published, there is no new archive to verify or upload.
 
-```sh
-pnpm version-packages
-pnpm release
-```
-
-`pnpm pack:check` builds the package, runs the Expo module prepublish check, and performs a dry-run npm pack inspection for `expo-easy-passkey`.
+The workflow enables npm provenance for pnpm with `PNPM_CONFIG_PROVENANCE` and grants `id-token: write` so the published archive is attested to the workflow run and commit.
 
 ## GitHub and npm
 
