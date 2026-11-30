@@ -13,7 +13,7 @@ import { isoUint8Array } from "@simplewebauthn/server/helpers";
 
 import { relyingParty } from "./config.js";
 import { demoStore } from "./store.js";
-import type { CeremonyKind, DemoStore } from "./store.js";
+import type { CeremonyKind, CredentialChange, DemoStore } from "./store.js";
 
 const supportedAlgorithmIDs = [-7, -257];
 
@@ -69,31 +69,27 @@ export const createPasskeyService = (
     };
   };
 
-  /**
-   * Claim the ceremony before side effects so only one in-process verify can
-   * write. Failed cryptographic verification releases the claim for retry.
-   * Production still needs a shared durable store with atomic conditional
-   * consumption across instances.
-   */
-  const verifyThenConsume = async <T>(
+  const verifyThenComplete = async <Result>(
     kind: CeremonyKind,
     ceremonyId: string,
-    verify: (expectedChallenge: string) => Promise<T>
-  ): Promise<T> => {
+    verify: (expectedChallenge: string) => Promise<{
+      change: CredentialChange;
+      result: Result;
+    }>
+  ): Promise<Result> => {
     const user = store.getUser();
-    const ceremony = {
+    const claim = store.claimCeremony({
       ceremonyId,
       kind,
       userId: user.id,
-    };
-    const expectedChallenge = store.claimCeremony(ceremony);
+    });
 
     try {
-      const result = await verify(expectedChallenge);
-      store.consumeCeremony(ceremony, expectedChallenge);
+      const { change, result } = await verify(claim.challenge);
+      store.completeCeremony(claim, change);
       return result;
     } catch (error) {
-      store.releaseCeremony(ceremony);
+      store.releaseCeremony(claim);
       throw error;
     }
   };
@@ -105,7 +101,7 @@ export const createPasskeyService = (
       authenticatorSelection: {
         authenticatorAttachment: "platform",
         residentKey: "preferred",
-        userVerification: "preferred",
+        userVerification: "required",
       },
       excludeCredentials: store.getUserPasskeys().map((passkey) => ({
         id: passkey.credentialId,
@@ -129,7 +125,7 @@ export const createPasskeyService = (
   }: CeremonyVerificationRequest<RegistrationResponseJSON>) => {
     const user = store.getUser();
 
-    return verifyThenConsume(
+    return verifyThenComplete(
       "registration",
       ceremonyId,
       async (expectedChallenge) => {
@@ -137,7 +133,9 @@ export const createPasskeyService = (
           expectedChallenge,
           expectedOrigin: [...relyingParty.expectedOrigins],
           expectedRPID: relyingParty.rpId,
+          requireUserVerification: true,
           response,
+          supportedAlgorithmIDs,
         });
 
         if (!(verification.verified && verification.registrationInfo)) {
@@ -146,8 +144,7 @@ export const createPasskeyService = (
 
         const { credential, credentialBackedUp, credentialDeviceType } =
           verification.registrationInfo;
-
-        store.savePasskey({
+        const passkey = {
           backedUp: credentialBackedUp,
           counter: credential.counter,
           credentialId: credential.id,
@@ -158,11 +155,14 @@ export const createPasskeyService = (
           webAuthnUserId: Buffer.from(user.webAuthnUserId, "utf-8").toString(
             "base64url"
           ),
-        });
+        };
 
         return {
-          credentialId: credential.id,
-          verified: true as const,
+          change: { kind: "registration", passkey },
+          result: {
+            credentialId: credential.id,
+            verified: true as const,
+          },
         };
       }
     );
@@ -172,7 +172,7 @@ export const createPasskeyService = (
     const options = await dependencies.generateAuthenticationOptions({
       rpID: relyingParty.rpId,
       timeout: 60_000,
-      userVerification: "preferred",
+      userVerification: "required",
     });
 
     return issueCeremonyOptions("authentication", options);
@@ -188,7 +188,7 @@ export const createPasskeyService = (
       throw new Error("Passkey credential was not found.");
     }
 
-    return verifyThenConsume(
+    return verifyThenComplete(
       "authentication",
       ceremonyId,
       async (expectedChallenge) => {
@@ -202,6 +202,7 @@ export const createPasskeyService = (
           expectedChallenge,
           expectedOrigin: [...relyingParty.expectedOrigins],
           expectedRPID: relyingParty.rpId,
+          requireUserVerification: true,
           response,
         });
 
@@ -209,14 +210,16 @@ export const createPasskeyService = (
           throw new Error("Passkey authentication failed.");
         }
 
-        store.updatePasskeyCounter(
-          passkey.credentialId,
-          verification.authenticationInfo.newCounter
-        );
-
         return {
-          session: demoSession(passkey.credentialId),
-          verified: true as const,
+          change: {
+            counter: verification.authenticationInfo.newCounter,
+            credentialId: passkey.credentialId,
+            kind: "authentication",
+          },
+          result: {
+            session: demoSession(passkey.credentialId),
+            verified: true as const,
+          },
         };
       }
     );

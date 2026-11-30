@@ -36,8 +36,31 @@ Keep the network code small. The passkey ceremony should receive options from yo
 
 The examples use `fetch` at that server boundary. Options endpoints create fresh WebAuthn challenges. Verify endpoints validate the native response. This package does not replace those server responsibilities. The demo imports `fetch` from [`expo/fetch`](https://docs.expo.dev/versions/latest/sdk/expo/#expofetch-api), which uses the same WinterCG-compliant API across Expo web and native runtimes.
 
+Save the shared client as `api.ts`. The verification types match the demo backend.
+
 ```ts
 import { fetch } from "expo/fetch";
+
+export interface CeremonyOptions<Options> {
+  ceremonyId: string;
+  options: Options;
+}
+
+export interface RegistrationVerification {
+  credentialId: string;
+  verified: true;
+}
+
+export interface DemoSession {
+  credentialId: string;
+  expiresInSeconds: number;
+  token: string;
+}
+
+export interface AuthenticationVerification {
+  session: DemoSession;
+  verified: true;
+}
 
 const apiBaseUrl = "https://example.com";
 
@@ -49,7 +72,7 @@ export async function postJson<T>(path: string, body?: unknown): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(await response.text());
+    throw new Error(`Passkey request failed (${response.status}).`);
   }
 
   return response.json() as Promise<T>;
@@ -61,11 +84,19 @@ export async function postJson<T>(path: string, body?: unknown): Promise<T> {
 Call this after the user has created an account or signed in with another method.
 
 ```tsx
-import { createPasskey, PasskeyError } from "expo-easy-passkey";
+import {
+  createPasskey,
+  PasskeyError,
+  type PublicKeyCredentialCreationOptionsJSON,
+} from "expo-easy-passkey";
 import { useState } from "react";
 import { Button, Text, View } from "react-native";
 
-import { postJson } from "./api";
+import {
+  postJson,
+  type CeremonyOptions,
+  type RegistrationVerification,
+} from "./api";
 
 export function AddPasskeyButton() {
   const [message, setMessage] = useState<string | null>(null);
@@ -74,12 +105,12 @@ export function AddPasskeyButton() {
     setMessage(null);
 
     try {
-      const { ceremonyId, options } = await postJson(
-        "/passkeys/register/options"
-      );
+      const { ceremonyId, options } = await postJson<
+        CeremonyOptions<PublicKeyCredentialCreationOptionsJSON>
+      >("/passkeys/register/options");
       const credential = await createPasskey(options);
 
-      await postJson("/passkeys/register/verify", {
+      await postJson<RegistrationVerification>("/passkeys/register/verify", {
         ceremonyId,
         response: credential,
       });
@@ -94,7 +125,6 @@ export function AddPasskeyButton() {
       }
 
       setMessage("Passkey setup failed.");
-      throw error;
     }
   };
 
@@ -112,33 +142,46 @@ export function AddPasskeyButton() {
 <Tabs items={["Passkey first", "Username first"]}>
   <Tab value="Passkey first">
 
-Use this when the user taps "Sign in with a passkey" before entering an email address. The server should return authentication options without `allowCredentials`.
+Use this when the user taps "Sign in with a passkey" before entering an email address. The server should return authentication options without `allowCredentials`. Pass an `onSignedIn` callback to update your app's authentication state with the Demo Session.
 
 ```tsx
 import {
   authenticateWithPasskey,
   getPasskeyAvailability,
   PasskeyError,
+  type PublicKeyCredentialRequestOptionsJSON,
 } from "expo-easy-passkey";
-import { Button } from "react-native";
+import { useState } from "react";
+import { Button, Text, View } from "react-native";
 
-import { postJson } from "./api";
+import {
+  postJson,
+  type AuthenticationVerification,
+  type CeremonyOptions,
+  type DemoSession,
+} from "./api";
 
-export function PasskeySignInButton() {
+interface PasskeySignInButtonProps {
+  onSignedIn: (session: DemoSession) => void;
+}
+
+export function PasskeySignInButton({ onSignedIn }: PasskeySignInButtonProps) {
   const availability = getPasskeyAvailability();
+  const [message, setMessage] = useState<string | null>(null);
 
   const signIn = async () => {
-    try {
-      const { ceremonyId, options } = await postJson(
-        "/passkeys/authenticate/options"
-      );
-      const assertion = await authenticateWithPasskey(options);
-      const session = await postJson("/passkeys/authenticate/verify", {
-        ceremonyId,
-        response: assertion,
-      });
+    setMessage(null);
 
-      console.log("Signed in", session);
+    try {
+      const { ceremonyId, options } = await postJson<
+        CeremonyOptions<PublicKeyCredentialRequestOptionsJSON>
+      >("/passkeys/authenticate/options");
+      const assertion = await authenticateWithPasskey(options);
+      const { session } = await postJson<AuthenticationVerification>(
+        "/passkeys/authenticate/verify",
+        { ceremonyId, response: assertion }
+      );
+      onSignedIn(session);
     } catch (error) {
       if (
         error instanceof PasskeyError &&
@@ -147,16 +190,19 @@ export function PasskeySignInButton() {
         return;
       }
 
-      throw error;
+      setMessage("Passkey sign-in failed.");
     }
   };
 
   return (
-    <Button
-      disabled={!availability.supported}
-      title="Sign in with a passkey"
-      onPress={() => void signIn()}
-    />
+    <View>
+      <Button
+        disabled={!availability.supported}
+        title="Sign in with a passkey"
+        onPress={() => void signIn()}
+      />
+      {message ? <Text>{message}</Text> : null}
+    </View>
   );
 }
 ```
@@ -164,25 +210,32 @@ export function PasskeySignInButton() {
   </Tab>
   <Tab value="Username first">
 
-Use this when the user enters an email address first. The server can look up the account and return `allowCredentials` for that user.
+Use this when the user enters an email address first. The server can look up the account and return `allowCredentials` for that user. On success, `signInForEmail` returns the Demo Session for your app's authentication state.
 
 ```tsx
-import { authenticateWithPasskey } from "expo-easy-passkey";
+import {
+  authenticateWithPasskey,
+  type PublicKeyCredentialRequestOptionsJSON,
+} from "expo-easy-passkey";
 
-import { postJson } from "./api";
+import {
+  postJson,
+  type AuthenticationVerification,
+  type CeremonyOptions,
+  type DemoSession,
+} from "./api";
 
-export async function signInForEmail(email: string) {
-  const { ceremonyId, options } = await postJson(
-    "/passkeys/authenticate/options",
-    { email }
-  );
+export async function signInForEmail(email: string): Promise<DemoSession> {
+  const { ceremonyId, options } = await postJson<
+    CeremonyOptions<PublicKeyCredentialRequestOptionsJSON>
+  >("/passkeys/authenticate/options", { email });
   const assertion = await authenticateWithPasskey(options);
 
-  return postJson("/passkeys/authenticate/verify", {
-    ceremonyId,
-    email,
-    response: assertion,
-  });
+  const { session } = await postJson<AuthenticationVerification>(
+    "/passkeys/authenticate/verify",
+    { ceremonyId, email, response: assertion }
+  );
+  return session;
 }
 ```
 
@@ -233,7 +286,7 @@ export function SignInActions() {
 
 ## Errors
 
-Keep cancellation quiet. Show a fallback when the runtime is unsupported. Log unexpected native errors with the code.
+Keep cancellation quiet. Show a fallback when the runtime is unsupported. For unexpected native errors, log the error code.
 
 ```ts
 import { PasskeyError } from "expo-easy-passkey";

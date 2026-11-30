@@ -37,9 +37,8 @@ const nativeModule: jest.Mocked<ExpoEasyPasskeyNativeModule> = {
   >((value) => Promise.resolve(value.toLowerCase())),
 };
 
-jest.unstable_mockModule("expo-modules-core", () => ({
+jest.unstable_mockModule("expo", () => ({
   Platform: { OS: "ios" },
-  requireNativeModule: jest.fn(() => nativeModule),
   requireOptionalNativeModule: jest.fn(() => nativeModule),
 }));
 
@@ -177,7 +176,7 @@ class VirtualPlatformAuthenticator {
     const attestationObject = isoCBOR.encode(
       new Map<string, Map<never, never> | string | Uint8Array>([
         ["fmt", "none"],
-        ["attStmt", new Map()],
+        ["attStmt", new Map<never, never>()],
         ["authData", authData],
       ])
     );
@@ -350,6 +349,8 @@ const runCeremonyContract = async (
       } as PublicKeyCredentialRequestOptionsJSON)
   );
   await atBoundary("relying-party authentication verification", async () => {
+    expect(authenticationResponse.response).not.toHaveProperty("userHandle");
+
     const authentication = await verifyAuthenticationResponse({
       credential,
       expectedChallenge: authenticationOptions.challenge,

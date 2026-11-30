@@ -317,7 +317,7 @@ export interface AuthenticationResponseJSON {
     /** Base64url-encoded signature over the authenticator and client data. */
     signature: Base64UrlString;
     /** Base64url-encoded user handle returned for discoverable credentials, if present. */
-    userHandle?: Base64UrlString | null;
+    userHandle?: Base64UrlString;
   };
   /** Extension outputs returned by the platform for the authentication ceremony. */
   clientExtensionResults: Record<string, unknown>;

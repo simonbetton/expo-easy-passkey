@@ -10,10 +10,6 @@
     "rootDir": "../..",
     "types": ["jest", "node"]
   },
-  "include": [
-    "src/**/*.test.ts",
-    "src/**/*.ts",
-    "app.plugin.js",
-    "app.plugin.test.js"
-  ]
+  "include": ["src/**/*.ts", "app.plugin.js", "app.plugin.test.js"],
+  "exclude": []
 }

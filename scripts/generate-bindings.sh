@@ -3,8 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET_DIR="${CARGO_TARGET_DIR:-"$ROOT_DIR/target"}"
-SWIFT_OUT="$ROOT_DIR/packages/module/ios/generated"
-KOTLIN_OUT="$ROOT_DIR/packages/module/android/src/main/java/expo/modules/easypasskey/generated"
+OUTPUT_ROOT="${PASSKEY_BINDGEN_OUTPUT_ROOT:-"$ROOT_DIR"}"
+SWIFT_OUT="$OUTPUT_ROOT/packages/module/ios/generated"
+KOTLIN_OUT="$OUTPUT_ROOT/packages/module/android/src/main/java/expo/modules/easypasskey/generated"
 
 case "$(uname -s)" in
   Darwin)

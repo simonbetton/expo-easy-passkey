@@ -98,6 +98,15 @@ mod tests {
             normalize_challenge("YWJjZA==".to_owned()).unwrap(),
             "YWJjZA"
         );
+        assert_eq!(normalize_challenge("-w".to_owned()).unwrap(), "-w");
+    }
+
+    #[test]
+    fn rejects_padding_only_challenge_through_ffi() {
+        let error = normalize_challenge(" == ".to_owned()).unwrap_err();
+
+        assert!(matches!(&error, FfiError::Validation { .. }));
+        assert_eq!(error.to_string(), "base64url value is empty");
     }
 
     #[test]
