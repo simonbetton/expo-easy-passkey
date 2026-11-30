@@ -6,19 +6,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 
-const require = createRequire(import.meta.url);
 const moduleRoot = path.join(import.meta.dirname, "..");
-const packageJson = require("../package.json") as {
-  name: string;
-  version: string;
-};
 
 const registrationOptions = {
   challenge: "Y2hhbGxlbmdl",
@@ -95,6 +88,49 @@ run().catch((error) => {
 });
 `;
 
+const expoPeer = String.raw`
+export const Platform = { OS: "ios" };
+
+const credential = {
+  id: "Y3JlZA",
+  rawId: "Y3JlZA",
+  type: "public-key",
+  clientExtensionResults: {},
+};
+
+const nativeModule = {
+  isSupported: () => true,
+  getPlatform: () => Platform.OS,
+  normalizeChallenge: async (challenge) => challenge,
+  validateRelyingPartyId: async (rpId) => rpId,
+  describeCeremony: () => {
+    throw new Error("The packed probe does not describe ceremonies.");
+  },
+  create: async () => ({
+    ...credential,
+    response: {
+      attestationObject: "YXR0ZXN0",
+      clientDataJSON: "Y2xpZW50",
+    },
+  }),
+  get: async () => ({
+    ...credential,
+    response: {
+      authenticatorData: "YXV0aERhdGE",
+      clientDataJSON: "Y2xpZW50",
+      signature: "c2ln",
+    },
+  }),
+};
+
+export const requireOptionalNativeModule = (name) => {
+  if (name !== "ExpoEasyPasskey") {
+    throw new Error("Unexpected native module request: " + name);
+  }
+  return process.env.PASSKEY_TEST_NATIVE_AVAILABLE === "1" ? nativeModule : null;
+};
+`;
+
 interface CeremonyReport {
   ok: boolean;
   name?: string | null;
@@ -127,10 +163,14 @@ describe("unsupported runtime package contract", () => {
     });
     expect(build.status).toBe(0);
 
-    const pack = spawnSync("npm", ["pack", "--json"], {
-      cwd: moduleRoot,
-      encoding: "utf-8",
-    });
+    const pack = spawnSync(
+      "npm",
+      ["pack", "--json", "--pack-destination", workspaceRoot],
+      {
+        cwd: moduleRoot,
+        encoding: "utf-8",
+      }
+    );
     expect(pack.status).toBe(0);
     const packed = JSON.parse(pack.stdout) as { filename: string }[];
     const tarballName = packed[0]?.filename;
@@ -138,7 +178,7 @@ describe("unsupported runtime package contract", () => {
     if (!tarballName) {
       throw new Error("npm pack did not report a tarball filename");
     }
-    const tarballPath = path.join(moduleRoot, tarballName);
+    const tarballPath = path.join(workspaceRoot, tarballName);
     const installRoot = path.join(workspaceRoot, "consumer");
     mkdirSync(installRoot, { recursive: true });
     writeFileSync(
@@ -154,13 +194,31 @@ describe("unsupported runtime package contract", () => {
       )
     );
 
-    const install = spawnSync("npm", ["install", tarballPath], {
-      cwd: installRoot,
-      encoding: "utf-8",
-    });
-    expect(install.status).toBe(0);
-    expect(packageJson.name).toBe("expo-easy-passkey");
-    rmSync(tarballPath, { force: true });
+    // Install the tarball without auto-installing Expo's transitive dependencies.
+    const install = spawnSync(
+      "npm",
+      ["install", "--legacy-peer-deps", "--offline", "--no-audit", tarballPath],
+      {
+        cwd: installRoot,
+        encoding: "utf-8",
+      }
+    );
+    if (install.status !== 0) {
+      throw new Error(`Packed install failed: ${install.stderr}`, {
+        cause: install.error,
+      });
+    }
+
+    const expoRoot = path.join(installRoot, "node_modules", "expo");
+    mkdirSync(expoRoot);
+    writeFileSync(
+      path.join(expoRoot, "package.json"),
+      JSON.stringify({
+        exports: { "react-native": "./index.mjs" },
+        name: "expo",
+      })
+    );
+    writeFileSync(path.join(expoRoot, "index.mjs"), expoPeer);
   }, 120_000);
 
   afterAll(() => {
@@ -171,7 +229,7 @@ describe("unsupported runtime package contract", () => {
 
   const runProbe = (args: {
     conditions: string[];
-    preload?: string;
+    nativeModuleAvailable?: boolean;
   }): ProbeReport => {
     const consumerRoot = path.join(workspaceRoot, "consumer");
     const reportPath = path.join(
@@ -191,7 +249,6 @@ describe("unsupported runtime package contract", () => {
 
     const nodeArgs = [
       ...args.conditions.flatMap((condition) => ["--conditions", condition]),
-      ...(args.preload ? ["--import", pathToFileURL(args.preload).href] : []),
       scriptPath,
       reportPath,
       optionsPath,
@@ -199,7 +256,12 @@ describe("unsupported runtime package contract", () => {
     const result = spawnSync(process.execPath, nodeArgs, {
       cwd: consumerRoot,
       encoding: "utf-8",
-      env: process.env,
+      env: {
+        ...process.env,
+        NODE_OPTIONS: "",
+        NODE_PATH: "",
+        PASSKEY_TEST_NATIVE_AVAILABLE: args.nativeModuleAvailable ? "1" : "0",
+      },
     });
 
     let report: ProbeReport;
@@ -265,51 +327,7 @@ describe("unsupported runtime package contract", () => {
   });
 
   it("fails at ceremony invocation when the native module is missing", () => {
-    const mockPath = path.join(workspaceRoot, "expo-modules-core-mock.mjs");
-    const loaderPath = path.join(workspaceRoot, "missing-native-loader.mjs");
-    const preloadPath = path.join(workspaceRoot, "register-missing-native.mjs");
-
-    writeFileSync(
-      mockPath,
-      String.raw`
-export const Platform = { OS: "ios" };
-export const requireOptionalNativeModule = () => null;
-export const requireNativeModule = (moduleName) => {
-  throw new Error("Cannot find native module '" + moduleName + "'");
-};
-`
-    );
-    writeFileSync(
-      loaderPath,
-      String.raw`
-import { pathToFileURL } from "node:url";
-
-export async function resolve(specifier, context, nextResolve) {
-  if (specifier === "expo-modules-core") {
-    return {
-      shortCircuit: true,
-      url: pathToFileURL(${JSON.stringify(mockPath)}).href,
-    };
-  }
-
-  return nextResolve(specifier, context);
-}
-`
-    );
-    writeFileSync(
-      preloadPath,
-      String.raw`
-import { register } from "node:module";
-import { pathToFileURL } from "node:url";
-
-register(pathToFileURL(${JSON.stringify(loaderPath)}).href);
-`
-    );
-
-    const report = runProbe({
-      conditions: ["react-native"],
-      preload: preloadPath,
-    });
+    const report = runProbe({ conditions: ["react-native"] });
 
     expect(report.availability).toEqual({
       platform: "ios",
@@ -326,5 +344,19 @@ register(pathToFileURL(${JSON.stringify(loaderPath)}).href);
       ok: false,
     });
     expect(report.create?.message).toMatch(/development build|Expo Go/iu);
+  });
+
+  it("uses the available native module through the Expo peer", () => {
+    const report = runProbe({
+      conditions: ["react-native"],
+      nativeModuleAvailable: true,
+    });
+
+    expect(report.availability).toEqual({
+      platform: "ios",
+      supported: true,
+    });
+    expect(report.create).toEqual({ ok: true });
+    expect(report.authenticate).toEqual({ ok: true });
   });
 });
