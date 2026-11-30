@@ -9,13 +9,37 @@ const ceremonyRef = (
   userId = "demo-user"
 ) => ({ ceremonyId, kind, userId });
 
+const registration = (credentialId = "new-credential") => ({
+  kind: "registration" as const,
+  passkey: {
+    backedUp: false,
+    counter: 0,
+    credentialId,
+    deviceType: "singleDevice" as const,
+    publicKey: new Uint8Array([1, 2, 3]),
+    userId: "demo-user",
+    webAuthnUserId: "demo-user",
+  },
+});
+
 describe("demo ceremony store", () => {
   it("keeps overlapping ceremonies distinct and consumes them in either order", () => {
-    const ceremonyIds = ["registration-id", "authentication-id"];
+    const ceremonyIds = ["seed-id", "registration-id", "authentication-id"];
     const store = createDemoStore({
       createCeremonyId: () => ceremonyIds.shift() ?? "unexpected-id",
       now: () => 1000,
     });
+
+    const seedId = store.createCeremony(
+      "registration",
+      "demo-user",
+      "seed-challenge",
+      60_000
+    );
+    store.completeCeremony(
+      store.claimCeremony(ceremonyRef("registration", seedId)),
+      registration("existing-credential")
+    );
 
     const registrationId = store.createCeremony(
       "registration",
@@ -36,16 +60,20 @@ describe("demo ceremony store", () => {
         ceremonyRef("authentication", authenticationId)
       )
     ).toBe("authentication-challenge");
-    store.consumeCeremony(
-      ceremonyRef("authentication", authenticationId),
-      "authentication-challenge"
+    store.completeCeremony(
+      store.claimCeremony(ceremonyRef("authentication", authenticationId)),
+      {
+        counter: 1,
+        credentialId: "existing-credential",
+        kind: "authentication",
+      }
     );
     expect(
       store.getCeremonyChallenge(ceremonyRef("registration", registrationId))
     ).toBe("registration-challenge");
-    store.consumeCeremony(
-      ceremonyRef("registration", registrationId),
-      "registration-challenge"
+    store.completeCeremony(
+      store.claimCeremony(ceremonyRef("registration", registrationId)),
+      registration()
     );
 
     expect(() =>
@@ -69,29 +97,31 @@ describe("demo ceremony store", () => {
       "registration-challenge",
       60_000
     );
+    const claim = store.claimCeremony(ceremonyRef("registration", ceremonyId));
 
     expect(() =>
-      store.consumeCeremony(
-        ceremonyRef("authentication", ceremonyId),
-        "registration-challenge"
+      store.completeCeremony(
+        { ...claim, kind: "authentication" },
+        registration()
       )
     ).toThrow("The passkey ceremony does not match this request.");
     expect(() =>
-      store.consumeCeremony(
-        ceremonyRef("registration", ceremonyId, "another-user"),
-        "registration-challenge"
+      store.completeCeremony(
+        { ...claim, userId: "another-user" },
+        registration()
       )
     ).toThrow("The passkey ceremony does not match this request.");
     expect(() =>
-      store.consumeCeremony(
-        ceremonyRef("registration", ceremonyId),
-        "another-challenge"
+      store.completeCeremony(
+        { ...claim, challenge: "another-challenge" },
+        registration()
       )
     ).toThrow("The passkey ceremony challenge does not match.");
 
     expect(
       store.getCeremonyChallenge(ceremonyRef("registration", ceremonyId))
     ).toBe("registration-challenge");
+    expect(store.getUserPasskeys()).toHaveLength(0);
   });
 
   it("rejects replay without disturbing another ceremony", () => {
@@ -113,20 +143,16 @@ describe("demo ceremony store", () => {
       60_000
     );
 
-    store.consumeCeremony(
-      ceremonyRef("registration", firstId),
-      "first-challenge"
-    );
+    const claim = store.claimCeremony(ceremonyRef("registration", firstId));
+    store.completeCeremony(claim, registration());
 
     expect(() =>
-      store.consumeCeremony(
-        ceremonyRef("registration", firstId),
-        "first-challenge"
-      )
+      store.completeCeremony(claim, registration("replayed-credential"))
     ).toThrow("No matching passkey ceremony is pending.");
     expect(
       store.getCeremonyChallenge(ceremonyRef("registration", secondId))
     ).toBe("second-challenge");
+    expect(store.getPasskey("replayed-credential")).toBeUndefined();
   });
 
   it("removes expired ceremonies while retaining unexpired records", () => {
@@ -173,15 +199,27 @@ describe("demo ceremony store", () => {
     );
     const ceremony = ceremonyRef("registration", ceremonyId);
 
-    expect(store.claimCeremony(ceremony)).toBe("registration-challenge");
+    const firstClaim = store.claimCeremony(ceremony);
+    expect(firstClaim.challenge).toBe("registration-challenge");
     expect(() => store.claimCeremony(ceremony)).toThrow(
       "No matching passkey ceremony is pending."
     );
 
-    store.releaseCeremony(ceremony);
+    store.releaseCeremony(firstClaim);
+    expect(() => store.completeCeremony(firstClaim, registration())).toThrow(
+      "No matching passkey ceremony is pending."
+    );
+    const secondClaim = store.claimCeremony(ceremony);
+    expect(secondClaim.challenge).toBe("registration-challenge");
 
-    expect(store.claimCeremony(ceremony)).toBe("registration-challenge");
-    store.consumeCeremony(ceremony, "registration-challenge");
+    expect(() => store.completeCeremony(firstClaim, registration())).toThrow(
+      "No matching passkey ceremony is pending."
+    );
+    store.releaseCeremony(firstClaim);
+    expect(() => store.claimCeremony(ceremony)).toThrow(
+      "No matching passkey ceremony is pending."
+    );
+    store.completeCeremony(secondClaim, registration());
     expect(() => store.getCeremonyChallenge(ceremony)).toThrow(
       "No matching passkey ceremony is pending."
     );

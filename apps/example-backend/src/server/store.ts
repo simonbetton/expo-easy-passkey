@@ -43,6 +43,12 @@ export interface StoredPasskey {
   webAuthnUserId: Base64URLString;
 }
 
+type CeremonyClaim = Readonly<StoredCeremony>;
+
+export type CredentialChange =
+  | { kind: "registration"; passkey: StoredPasskey }
+  | { kind: "authentication"; credentialId: string; counter: number };
+
 const demoUser: DemoUser = {
   displayName: "Demo User",
   email: "demo@expo-easy-passkey-example-backend.vercel.app",
@@ -102,31 +108,68 @@ export const createDemoStore = ({
     /**
      * Atomically move a pending ceremony to processing. Only one claim can
      * succeed per ceremony ID. Failed verification should `releaseCeremony`
-     * so a later retry can claim again; success should `consumeCeremony`.
+     * so a later retry can claim again.
      */
-    claimCeremony(ceremony: CeremonyRef): string {
+    claimCeremony(ceremony: CeremonyRef): CeremonyClaim {
       const storedCeremony = getCeremony(ceremony);
 
       if (storedCeremony.status !== "pending") {
         throw new Error("No matching passkey ceremony is pending.");
       }
 
-      ceremonies.set(ceremony.ceremonyId, {
+      const claim: CeremonyClaim = Object.freeze({
         ...storedCeremony,
         status: "processing",
       });
+      ceremonies.set(ceremony.ceremonyId, claim);
 
-      return storedCeremony.challenge;
+      return claim;
     },
 
-    consumeCeremony(ceremony: CeremonyRef, expectedChallenge: string): void {
-      const storedCeremony = getCeremony(ceremony);
+    /** Apply a verified credential change and consume its claim in one step. */
+    completeCeremony(claim: CeremonyClaim, change: CredentialChange): void {
+      const storedCeremony = getCeremony(claim);
 
-      if (storedCeremony.challenge !== expectedChallenge) {
+      if (storedCeremony.challenge !== claim.challenge) {
         throw new Error("The passkey ceremony challenge does not match.");
       }
+      // A verification may finish only the claim it acquired.
+      if (storedCeremony !== claim || storedCeremony.status !== "processing") {
+        throw new Error("No matching passkey ceremony is pending.");
+      }
+      if (change.kind !== claim.kind) {
+        throw new Error("The passkey ceremony does not match this request.");
+      }
 
-      ceremonies.delete(ceremony.ceremonyId);
+      if (change.kind === "registration") {
+        const { passkey } = change;
+        if (
+          passkey.userId !== claim.userId ||
+          passkeys.has(passkey.credentialId)
+        ) {
+          throw new Error("Passkey registration failed.");
+        }
+        passkeys.set(passkey.credentialId, passkey);
+      } else {
+        const { credentialId, counter } = change;
+        const passkey = passkeys.get(credentialId);
+        if (passkey?.userId !== claim.userId) {
+          throw new Error("Passkey credential was not found.");
+        }
+
+        // Match the verifier's rule against the latest stored counter.
+        if (
+          counter <= passkey.counter &&
+          (counter !== 0 || passkey.counter !== 0)
+        ) {
+          throw new Error(
+            `Response counter value ${counter} was lower than expected ${passkey.counter}`
+          );
+        }
+        passkeys.set(credentialId, { ...passkey, counter });
+      }
+
+      ceremonies.delete(claim.ceremonyId);
     },
 
     createCeremony(
@@ -171,33 +214,14 @@ export const createDemoStore = ({
       return getUserPasskeys(demoUser.id);
     },
 
-    releaseCeremony(ceremony: CeremonyRef): void {
-      const storedCeremony = ceremonies.get(ceremony.ceremonyId);
-
-      if (storedCeremony?.status !== "processing") {
+    releaseCeremony(claim: CeremonyClaim): void {
+      if (ceremonies.get(claim.ceremonyId) !== claim) {
         return;
       }
 
-      ceremonies.set(ceremony.ceremonyId, {
-        ...storedCeremony,
+      ceremonies.set(claim.ceremonyId, {
+        ...claim,
         status: "pending",
-      });
-    },
-
-    savePasskey(passkey: StoredPasskey): void {
-      passkeys.set(passkey.credentialId, passkey);
-    },
-
-    updatePasskeyCounter(credentialId: string, counter: number): void {
-      const passkey = passkeys.get(credentialId);
-
-      if (!passkey) {
-        throw new Error("Passkey credential was not found.");
-      }
-
-      passkeys.set(credentialId, {
-        ...passkey,
-        counter,
       });
     },
   };
