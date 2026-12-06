@@ -32,7 +32,7 @@ Confirm the baseline with `git diff --stat addcdb9..HEAD -- apps/example-backend
 
 ## Completion
 
-- Use Node 24 and the repository-pinned pnpm (12.24.0) and Rust (1.100.0). Install with `pnpm install --frozen-lockfile`.
+- Use Node 24 and the repository-pinned pnpm (12.26.0) and Rust (1.100.1). Install with `pnpm install --frozen-lockfile`.
 - Run `pnpm verify` for the full pre-push gate. It must exit 0. Run `git diff --check` before review. For release changes also run `pnpm verify:release-acceptance`.
 - The reviewer maintains the plan index. Commit the implementation, its tests and this plan on the dedicated branch. Preserve the lockfiles, generated bindings and normal Git hooks.
 

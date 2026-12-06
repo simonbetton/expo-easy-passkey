@@ -19,7 +19,7 @@
     "@jest/globals": "^30.5.2",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vercel": "^67.0.0"
+    "vercel": "^68.6.0"
   },
-  "packageManager": "pnpm@12.24.0"
+  "packageManager": "pnpm@12.26.0"
 }
